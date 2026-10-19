@@ -1,0 +1,10 @@
+# Normaliza texto com quebra de linha LF em qualquer sistema (o bot roda em Linux).
+* text=auto eol=lf
+
+# Binários: nunca converter
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
