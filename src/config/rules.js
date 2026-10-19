@@ -1,0 +1,28 @@
+import 'dotenv/config';
+export const rules = Object.freeze({
+  minDiscountPercent: Number(process.env.MIN_DISCOUNT_PERCENT ?? 20),
+  searchIntervalMinutes: Number(process.env.SEARCH_INTERVAL_MINUTES ?? 15),
+  maxDailyPublications: Number(process.env.MAX_DAILY_PUBLICATIONS ?? 12),
+  minPriceHistorySamples: Number(process.env.MIN_PRICE_HISTORY_SAMPLES ?? 3),
+  priceHistoryLookbackDays: Number(process.env.PRICE_HISTORY_LOOKBACK_DAYS ?? 30),
+  publicationCooldownDays: Number(process.env.PUBLICATION_COOLDOWN_DAYS ?? 7),
+  // Desligado por padrão: o scanner só coleta e mostra no log o que publicaria.
+  publishEnabled: process.env.PUBLISH_ENABLED === 'true'
+});
+
+// Falha na inicialização em vez de rodar com uma regra inválida (ex.: "20%" vira NaN e nada seria publicado).
+for (const [name, value] of Object.entries(rules)) {
+  if (typeof value === 'number' && !(Number.isFinite(value) && value > 0)) throw new Error(`Regra inválida: ${name}=${value}`);
+}
+if (rules.minDiscountPercent >= 100) throw new Error('MIN_DISCOUNT_PERCENT deve ser menor que 100');
+if (rules.searchIntervalMinutes !== 15) throw new Error('Este MVP suporta agendamento de 15 minutos');
+
+// Combinações de variáveis que só fazem sentido juntas; chamada pelo servidor na inicialização.
+export function assertRuntimeConfig(env = process.env) {
+  if (rules.publishEnabled && !(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID)) {
+    throw new Error('PUBLISH_ENABLED=true exige TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID');
+  }
+  if (Boolean(env.SHOPEE_APP_ID) !== Boolean(env.SHOPEE_APP_SECRET)) {
+    throw new Error('Defina SHOPEE_APP_ID e SHOPEE_APP_SECRET juntos');
+  }
+}

@@ -1,0 +1,6 @@
+// sequelize-cli carrega este arquivo via require(): precisa ser CommonJS.
+const path = require('node:path');
+module.exports = {
+  config: path.join(__dirname, 'sequelize-config.cjs'),
+  'migrations-path': path.join(__dirname, 'migrations')
+};

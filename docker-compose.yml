@@ -1,0 +1,47 @@
+# Desenvolvimento: `docker compose up -d` sobe só o banco.
+# Bot em container: `docker compose --profile app up -d --build` (roda as migrations antes de iniciar).
+x-app: &app
+  build: .
+  profiles: ["app"]
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    DATABASE_URL: postgres://achadinhos:achadinhos@db:5432/achadinhos
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: achadinhos
+      POSTGRES_USER: achadinhos
+      POSTGRES_PASSWORD: achadinhos
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U achadinhos -d achadinhos"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    <<: *app
+    command: ["node", "node_modules/sequelize-cli/lib/sequelize", "db:migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    # Maior que SHUTDOWN_TIMEOUT_MS (25s) para o encerramento terminar antes do SIGKILL.
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

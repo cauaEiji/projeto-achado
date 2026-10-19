@@ -1,0 +1,9 @@
+# Nunca enviar segredos nem artefatos locais para o build.
+.env
+.env.*
+!.env.example
+node_modules
+npm-debug.log
+*.log
+.git
+test

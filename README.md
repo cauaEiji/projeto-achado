@@ -1,0 +1,69 @@
+# Achadinhos Bot — MVP
+
+Pré-requisitos: Node.js 22+, Docker Desktop com Docker Compose, bot Telegram e canal onde o bot é administrador.
+
+## Início
+
+```bash
+cp .env.example .env
+# Preencha TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID no .env
+npm install
+docker compose up -d
+npm run db:migrate
+npm run telegram:test
+npm run dev
+```
+
+No PowerShell, use `Copy-Item .env.example .env` no lugar de `cp`.
+
+Verifique http://localhost:3000/health. Para rodar o scanner a cada 15 minutos, defina `ENABLE_SCHEDULER=true` no `.env` e reinicie. Para uma varredura avulsa: `npm run offers:scan`. Testes: `npm test`.
+
+## Rodando em container
+
+```bash
+docker compose --profile app up -d --build   # banco + migrations + bot
+docker compose --profile app logs -f app
+docker compose --profile app stop app        # encerramento limpo (SIGTERM)
+```
+
+O serviço `migrate` aplica as migrations e termina; o `app` só inicia depois dele.
+
+## Produção
+
+- Use a imagem do `Dockerfile`. Ela roda como usuário sem privilégios e não inclui o `.env`.
+- Cadastre as variáveis do `.env.example` no painel da hospedagem, com `NODE_ENV=production` e a `DATABASE_URL` do banco gerenciado.
+- Use `DATABASE_SSL=true`. Só use `DATABASE_SSL_REJECT_UNAUTHORIZED=false` se o provedor usar certificado autoassinado.
+- Configure `node node_modules/sequelize-cli/lib/sequelize db:migrate` como comando de pré-deploy. Esquema e índices vivem só nas migrations; não use `sequelize.sync()`.
+- Aponte o health check da plataforma para `GET /health`: responde 503 quando o banco não responde em 2s. O corpo também mostra `scanner.lastSuccessAt`, útil para monitorar.
+- Dê ao processo pelo menos 30s entre o SIGTERM e o SIGKILL. O bot para de agendar, termina a publicação em andamento e fecha o banco (limite em `SHUTDOWN_TIMEOUT_MS`, padrão 25s).
+- Várias instâncias são seguras: um advisory lock do Postgres garante uma única varredura por vez.
+- A inicialização falha se uma regra for inválida, se `PUBLISH_ENABLED=true` não tiver as variáveis do Telegram ou se só uma das chaves da Shopee estiver definida.
+
+## Como o bot decide publicar
+
+1. Coleta ofertas das fontes configuradas (hoje: Shopee, por palavras-chave em `SHOPEE_KEYWORDS`).
+2. Grava o preço observado: no máximo um por dia enquanto o preço não muda; qualquer mudança é gravada.
+3. Calcula o preço de referência como a mediana do último preço de cada dia **anterior** a hoje, nos últimos `PRICE_HISTORY_LOOKBACK_DAYS` dias. Exige pelo menos `MIN_PRICE_HISTORY_SAMPLES` dias distintos. O preço riscado da loja é ignorado.
+4. Publica se o desconto for >= `MIN_DISCOUNT_PERCENT`, o produto não tiver sido publicado nos últimos `PUBLICATION_COOLDOWN_DAYS` dias e o limite `MAX_DAILY_PUBLICATIONS` do dia não tiver sido atingido (maiores descontos primeiro).
+
+Com os valores padrão, o bot precisa de **pelo menos 3 dias de coleta** antes da primeira publicação. Mantenha `PUBLISH_ENABLED=false` no começo: o scanner só mostra no log o que publicaria.
+
+## Shopee
+
+1. Cadastre-se em https://affiliate.shopee.com.br e aguarde a aprovação.
+2. No painel de afiliado, solicite acesso à Open API e copie o AppId e o Secret para `SHOPEE_APP_ID` e `SHOPEE_APP_SECRET`.
+3. Rode `npm run offers:scan`. O erro `10035` significa que a conta ainda não tem acesso à Open API.
+
+## Bot Telegram
+
+1. Converse com @BotFather no Telegram e crie o bot com `/newbot`.
+2. Crie um canal e adicione o bot como administrador com permissão para publicar.
+3. Para um canal público, `TELEGRAM_CHAT_ID=@nome_do_canal` pode funcionar. Para canal privado, obtenha o ID numérico via `getUpdates` após uma publicação de teste; não compartilhe o token.
+4. Rode `npm run telegram:test`.
+
+## Limitações atuais
+
+- Mercado Livre ainda não é suportado: não há API oficial de afiliados e a busca pública da API retorna 403.
+- O banco usa credenciais de desenvolvimento: troque-as antes de expor qualquer serviço.
+- Se o provedor do banco encerrar transações ociosas (`idle_in_transaction_session_timeout`) em menos tempo que uma varredura, o lock é liberado antes do fim; o índice único ainda impede publicar o mesmo produto duas vezes no dia.
+- O serviço Telegram usa texto simples, sem parse_mode, para evitar injeção de formatação.
