@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { selectCoupons } from '../src/domain/coupons.js';
-import { formatCouponMessage } from '../src/domain/message.js';
 
 const now = new Date('2026-10-21T15:00:00Z');
 const hours = (h) => new Date(now.getTime() + h * 60 * 60 * 1000);
@@ -23,15 +22,4 @@ test('prioriza os que vencem primeiro, sem data por último, e respeita o limite
   assert.deepEqual(selectCoupons(coupons, { now, publishedKeys: new Set(), limit: 10 }).map((c) => c.externalId), ['3', '2', '1']);
   assert.equal(selectCoupons(coupons, { now, publishedKeys: new Set(), limit: 1 }).length, 1);
   assert.deepEqual(selectCoupons(coupons, { now, publishedKeys: new Set(), limit: 0 }), []);
-});
-
-test('mensagem do cupom mostra código, validade no horário de Brasília e aviso de afiliado', () => {
-  const text = formatCouponMessage({ title: 'R$ 200 OFF no Switch 2', code: 'NINTENDAO', endsAt: new Date('2026-10-22T13:00:00Z'), url: 'https://www.awin1.com/x' });
-  assert.match(text, /🎟️ Cupom: NINTENDAO/);
-  assert.match(text, /Válido até 22\/10\/2026,? 10:00/);
-  assert.match(text, /🛒 https:\/\/www\.awin1\.com\/x/);
-  assert.match(text, /Link de afiliado/);
-  const semCodigo = formatCouponMessage({ title: 'Ofertas da semana', code: null, endsAt: null, url: 'https://www.awin1.com/y' });
-  assert.doesNotMatch(semCodigo, /Cupom:|Válido/);
-  assert.doesNotMatch(semCodigo, /\n\n\n/);
 });

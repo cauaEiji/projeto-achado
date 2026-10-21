@@ -5,7 +5,8 @@ import { Product, PriceHistory, Publication } from '../models/index.js';
 import { enabledSources, enabledCouponSources } from '../sources/index.js';
 import { publishCoupons } from './publishCoupons.job.js';
 import { referencePrice, discountPercent, shouldRecordObservation } from '../domain/pricing.js';
-import { formatOfferMessage } from '../domain/message.js';
+import { buildOfferMessage, MessageError } from '../domain/messageTemplate.js';
+import { messageConfig } from '../config/message.js';
 import { sendTelegramMessage } from '../services/telegram.service.js';
 import { TIMEZONE } from '../lib/time.js';
 import { collectFromSources, runOutcome } from '../lib/collect.js';
@@ -94,7 +95,7 @@ async function scan({ sources, now, send }) {
   const selected = await selectForPublication(candidates, now);
   for (const candidate of selected) {
     if (stopRequested) { log('encerramento solicitado; publicações restantes ficam para a próxima varredura'); break; }
-    if (rules.publishEnabled) await publish(candidate, send);
+    if (rules.publishEnabled) await publish(candidate, send, now);
     else log(`[simulação] publicaria: ${candidate.offer.title} | -${candidate.discount}% | ${candidate.offer.price}`);
   }
   return result(selected);
@@ -156,12 +157,23 @@ async function selectForPublication(candidates, now) {
     .slice(0, remaining);
 }
 
-async function publish({ product, offer, reference, discount }, send) {
+// observedAt: quando o preço foi lido da loja (início da varredura).
+async function publish({ product, offer, reference, discount }, send, observedAt) {
+  let content;
+  try {
+    content = buildOfferMessage({
+      title: offer.title, price: offer.price, priceIsMinimum: offer.priceIsMinimum, referencePrice: reference,
+      affiliateUrl: offer.url, imageUrl: offer.imageUrl, store: offer.source, priceUpdatedAt: observedAt
+    }, { ...messageConfig, now: new Date() });
+  } catch (err) {
+    if (!(err instanceof MessageError)) throw err;
+    log(`mensagem não gerada (${err.code}): ${err.message}`);
+    return;
+  }
   const publication = await Publication.create({ productId: product.id, price: offer.price, discountPercent: discount });
   let message;
   try {
-    message = await send(formatOfferMessage({ title: offer.title, price: offer.price, referencePrice: reference, discountPercent: discount, url: offer.url }),
-      { photoUrl: offer.imageUrl });
+    message = await send(content.caption, { photoUrl: content.imageUrl });
   } catch (err) {
     await publication.update({ status: 'failed' });
     log(`falha ao publicar ${offer.title}: ${err.message}`);

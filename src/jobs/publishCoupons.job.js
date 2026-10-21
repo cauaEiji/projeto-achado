@@ -3,7 +3,8 @@ import { rules } from '../config/rules.js';
 import { sequelize } from '../config/database.js';
 import { CouponPublication } from '../models/index.js';
 import { couponKey, selectCoupons } from '../domain/coupons.js';
-import { formatCouponMessage } from '../domain/message.js';
+import { buildCouponMessage, MessageError } from '../domain/messageTemplate.js';
+import { messageConfig } from '../config/message.js';
 import { TIMEZONE } from '../lib/time.js';
 import { collectFromSources } from '../lib/collect.js';
 
@@ -49,6 +50,16 @@ async function sentToday(now) {
 }
 
 async function publish(coupon, send) {
+  let content;
+  try {
+    content = buildCouponMessage({
+      title: coupon.title, coupon: coupon.code, endsAt: coupon.endsAt, affiliateUrl: coupon.url, imageUrl: coupon.imageUrl, store: coupon.source
+    }, messageConfig);
+  } catch (err) {
+    if (!(err instanceof MessageError)) throw err;
+    log(`mensagem não gerada (${err.code}): ${err.message}`);
+    return;
+  }
   let publication;
   try {
     publication = await CouponPublication.create({
@@ -62,7 +73,7 @@ async function publish(coupon, send) {
   }
   let message;
   try {
-    message = await send(formatCouponMessage(coupon), { photoUrl: coupon.imageUrl });
+    message = await send(content.caption, { photoUrl: content.imageUrl });
   } catch (err) {
     await publication.update({ status: 'failed' });
     log(`falha ao publicar ${coupon.title}: ${err.message}`);

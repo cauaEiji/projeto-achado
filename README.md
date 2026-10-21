@@ -48,6 +48,29 @@ O serviço `migrate` aplica as migrations e termina; o `app` só inicia depois d
 
 Com os valores padrão, o bot precisa de **pelo menos 3 dias de coleta** antes da primeira publicação. Mantenha `PUBLISH_ENABLED=false` no começo: o scanner só mostra no log o que publicaria.
 
+## Formato das mensagens
+
+`src/domain/messageTemplate.js` gera `{ imageUrl, caption }` a partir de um objeto genérico (`title`, `price`, `priceType`, `coupon`, `affiliateUrl`, `imageUrl`, `description`, `store`, `priceUpdatedAt`). Não conhece nenhuma loja: uma loja nova só precisa converter os próprios dados para esse objeto. Para ver exemplos sem enviar nada: `npm run preview-message`.
+
+```
+💥 😱 {título, até 120 caracteres sem cortar palavra}
+
+💸: [a partir de] R$ 2.069 {no pix | à vista | texto do dado}
+📉: 27% abaixo do preço dos últimos dias (R$ 549,90)   ← só ofertas com preço de referência
+💰: cupom: {CUPOM}                                       ← só com cupom
+👉: {link de afiliado com rastreio}
+
+{descrição: 2 a 3 frases}                                ← some se não houver
+
+🕒 Preço verificado em dd/mm hh:mm. {MESSAGE_DISCLAIMER_TEXT}
+#publi Link de afiliado: posso receber comissão pela compra.
+```
+
+- A descrição escrita à mão (`description`) tem prioridade. Sem ela, `src/domain/descriptions.js` monta frases por categoria (placa de vídeo, SSD, notebook, monitor, periférico) usando só o que está no título, sem IA. Para trocar a fonte da descrição, passe outra função em `describe`.
+- Sem link de afiliado, ou com preço lido há mais de `MAX_PRICE_AGE_MINUTES`, a mensagem não é gerada (`MessageError` com o motivo em `code`).
+- A legenda respeita o limite de 1024 caracteres da foto no Telegram; se passar, só a descrição é cortada.
+- Cupons usam o mesmo formato, com validade (`⏰`) e sem preço.
+
 ## Shopee
 
 1. Cadastre-se em https://affiliate.shopee.com.br e aguarde a aprovação.

@@ -14,8 +14,10 @@ test('escapa a palavra-chave na consulta', () => {
 });
 
 test('normaliza item e descarta incompletos', () => {
-  assert.deepEqual(normalizeNode({ itemId: 42, productName: 'Fone', offerLink: 'https://s.shopee.com.br/x', imageUrl: '', priceMin: '19.90' }),
-    { source: 'shopee', externalId: '42', title: 'Fone', url: 'https://s.shopee.com.br/x', imageUrl: null, price: 19.9 });
+  assert.deepEqual(normalizeNode({ itemId: 42, productName: 'Fone', offerLink: 'https://s.shopee.com.br/x', imageUrl: '', priceMin: '19.90', priceMax: '19.90' }),
+    { source: 'shopee', externalId: '42', title: 'Fone', url: 'https://s.shopee.com.br/x', imageUrl: null, price: 19.9, priceIsMinimum: false });
+  assert.equal(normalizeNode({ itemId: 1, productName: 'X', offerLink: 'u', priceMin: '10', priceMax: '15' }).priceIsMinimum, true);
+  assert.equal(normalizeNode({ itemId: 1, productName: 'X', offerLink: 'u', priceMin: '10' }).priceIsMinimum, false);
   assert.equal(normalizeNode({ itemId: 1, productName: 'X', offerLink: 'u', priceMin: '0' }), null);
   assert.equal(normalizeNode({ itemId: 1, productName: 'X', priceMin: '10' }), null);
 });
