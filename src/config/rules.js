@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { parseBoolean } from '../lib/env.js';
 export const rules = Object.freeze({
   minDiscountPercent: Number(process.env.MIN_DISCOUNT_PERCENT ?? 20),
   searchIntervalMinutes: Number(process.env.SEARCH_INTERVAL_MINUTES ?? 15),
@@ -8,8 +9,8 @@ export const rules = Object.freeze({
   priceHistoryLookbackDays: Number(process.env.PRICE_HISTORY_LOOKBACK_DAYS ?? 30),
   publicationCooldownDays: Number(process.env.PUBLICATION_COOLDOWN_DAYS ?? 7),
   healthMaxScanAgeMinutes: Number(process.env.HEALTH_MAX_SCAN_AGE_MINUTES ?? 60),
-  // Desligado por padrão: o scanner só coleta e mostra no log o que publicaria.
-  publishEnabled: process.env.PUBLISH_ENABLED === 'true'
+  // Desligado por padrão: o scanner só coleta e mostra no log o que publicaria. Valor inválido impede a inicialização.
+  publishEnabled: parseBoolean('PUBLISH_ENABLED', process.env.PUBLISH_ENABLED, false)
 });
 
 // Falha na inicialização em vez de rodar com uma regra inválida (ex.: "20%" vira NaN e nada seria publicado).
