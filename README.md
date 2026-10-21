@@ -54,6 +54,16 @@ Com os valores padrão, o bot precisa de **pelo menos 3 dias de coleta** antes d
 2. No painel de afiliado, solicite acesso à Open API e copie o AppId e o Secret para `SHOPEE_APP_ID` e `SHOPEE_APP_SECRET`.
 3. Rode `npm run offers:scan`. O erro `10035` significa que a conta ainda não tem acesso à Open API.
 
+## Cupons Awin (KaBuM)
+
+1. Na Awin, em Toolbox > API Credentials, gere o token e copie para `AWIN_API_TOKEN`.
+2. Preencha `AWIN_PUBLISHER_ID` (seu ID de afiliado) e `AWIN_ADVERTISER_IDS` (KaBuM = `17729`).
+3. Rode `npm run db:migrate` e `npm run offers:scan`: a mesma varredura coleta os cupons.
+
+A cada varredura o bot busca as promoções ativas dos programas aprovados e publica as novas, uma única vez cada. Ignora as que vencem em menos de 1h e publica primeiro as que vencem antes, até `MAX_DAILY_COUPON_PUBLICATIONS` por dia. Esse limite é separado do limite das ofertas. Quando a promoção aponta para a página de um produto, a foto vem da imagem de compartilhamento (`og:image`) dessa página. Cupons de campanha saem só com texto.
+
+O catálogo de produtos da KaBuM (Enhanced Feed) não está disponível pela API, então a KaBuM entra só com cupons, sem histórico de preços.
+
 ## Bot Telegram
 
 1. Converse com @BotFather no Telegram e crie o bot com `/newbot`.
@@ -67,3 +77,5 @@ Com os valores padrão, o bot precisa de **pelo menos 3 dias de coleta** antes d
 - O banco usa credenciais de desenvolvimento: troque-as antes de expor qualquer serviço.
 - Se o provedor do banco encerrar transações ociosas (`idle_in_transaction_session_timeout`) em menos tempo que uma varredura, o lock é liberado antes do fim; o índice único ainda impede publicar o mesmo produto duas vezes no dia.
 - O serviço Telegram usa texto simples, sem parse_mode, para evitar injeção de formatação.
+- Ofertas e cupons com imagem saem como foto com legenda (até 1024 caracteres). Se o Telegram recusar a foto, o bot envia só o texto.
+- Um cupom cujo envio falhou não é tentado de novo.

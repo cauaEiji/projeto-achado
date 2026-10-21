@@ -2,7 +2,8 @@ import { Op, QueryTypes } from 'sequelize';
 import { rules } from '../config/rules.js';
 import { sequelize } from '../config/database.js';
 import { Product, PriceHistory, Publication } from '../models/index.js';
-import { enabledSources } from '../sources/index.js';
+import { enabledSources, enabledCouponSources } from '../sources/index.js';
+import { publishCoupons } from './publishCoupons.job.js';
 import { referencePrice, discountPercent, shouldRecordObservation } from '../domain/pricing.js';
 import { formatOfferMessage } from '../domain/message.js';
 import { sendTelegramMessage } from '../services/telegram.service.js';
@@ -19,10 +20,18 @@ let currentScan = null;
 let stopRequested = false;
 const status = { lastSuccessAt: null, lastFailureAt: null };
 
-export function searchOffers({ sources = enabledSources(), now = new Date(), send = sendTelegramMessage } = {}) {
+export function searchOffers({ sources = enabledSources(), couponSources = enabledCouponSources(), now = new Date(), send = sendTelegramMessage } = {}) {
   if (stopRequested) return Promise.resolve([]);
   if (currentScan) { log('execução anterior ainda em andamento; pulando'); return Promise.resolve([]); }
-  currentScan = withScanLock(() => scan({ sources, now, send }))
+  currentScan = withScanLock(async () => {
+    if (sources.length === 0 && couponSources.length === 0) {
+      log('nenhuma fonte configurada (defina SHOPEE_APP_ID/SHOPEE_APP_SECRET ou AWIN_API_TOKEN/AWIN_PUBLISHER_ID)');
+      return [];
+    }
+    const selected = await scan({ sources, now, send });
+    await publishCoupons({ sources: couponSources, now, send, shouldStop: () => stopRequested });
+    return selected;
+  })
     .then((result) => { status.lastSuccessAt = new Date(); return result; })
     .catch((err) => { status.lastFailureAt = new Date(); throw err; })
     .finally(() => { currentScan = null; });
@@ -49,7 +58,7 @@ function withScanLock(fn) {
 }
 
 async function scan({ sources, now, send }) {
-  if (sources.length === 0) { log('nenhuma fonte configurada (defina SHOPEE_APP_ID e SHOPEE_APP_SECRET)'); return []; }
+  if (sources.length === 0) return [];
   const offers = dedupe((await Promise.all(sources.map(collect))).flat());
   log(`${offers.length} ofertas coletadas`);
   if (offers.length === 0) return [];
@@ -143,7 +152,8 @@ async function publish({ product, offer, reference, discount }, send) {
   const publication = await Publication.create({ productId: product.id, price: offer.price, discountPercent: discount });
   let message;
   try {
-    message = await send(formatOfferMessage({ title: offer.title, price: offer.price, referencePrice: reference, discountPercent: discount, url: offer.url }));
+    message = await send(formatOfferMessage({ title: offer.title, price: offer.price, referencePrice: reference, discountPercent: discount, url: offer.url }),
+      { photoUrl: offer.imageUrl });
   } catch (err) {
     await publication.update({ status: 'failed' });
     log(`falha ao publicar ${offer.title}: ${err.message}`);

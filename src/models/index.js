@@ -29,6 +29,19 @@ export const Publication = sequelize.define('Publication', {
   telegramMessageId: { type: DataTypes.BIGINT },
   publishedAt: { type: DataTypes.DATE }
 }, { tableName: 'publications', underscored: true });
+export const CouponPublication = sequelize.define('CouponPublication', {
+  id: { type: DataTypes.BIGINT, primaryKey: true, autoIncrement: true },
+  source: { type: DataTypes.STRING(40), allowNull: false },
+  externalId: { type: DataTypes.STRING(200), allowNull: false },
+  title: { type: DataTypes.STRING(500), allowNull: false },
+  code: { type: DataTypes.STRING(100) },
+  url: { type: DataTypes.TEXT, allowNull: false },
+  imageUrl: { type: DataTypes.TEXT },
+  endsAt: { type: DataTypes.DATE },
+  status: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'pending', validate: { isIn: [PUBLICATION_STATUSES] } },
+  telegramMessageId: { type: DataTypes.BIGINT },
+  publishedAt: { type: DataTypes.DATE }
+}, { tableName: 'coupon_publications', underscored: true });
 Product.hasMany(PriceHistory, { foreignKey: 'productId' });
 PriceHistory.belongsTo(Product, { foreignKey: 'productId' });
 Product.hasMany(Publication, { foreignKey: 'productId' });

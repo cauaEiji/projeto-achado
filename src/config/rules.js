@@ -3,6 +3,7 @@ export const rules = Object.freeze({
   minDiscountPercent: Number(process.env.MIN_DISCOUNT_PERCENT ?? 20),
   searchIntervalMinutes: Number(process.env.SEARCH_INTERVAL_MINUTES ?? 15),
   maxDailyPublications: Number(process.env.MAX_DAILY_PUBLICATIONS ?? 12),
+  maxDailyCouponPublications: Number(process.env.MAX_DAILY_COUPON_PUBLICATIONS ?? 6),
   minPriceHistorySamples: Number(process.env.MIN_PRICE_HISTORY_SAMPLES ?? 3),
   priceHistoryLookbackDays: Number(process.env.PRICE_HISTORY_LOOKBACK_DAYS ?? 30),
   publicationCooldownDays: Number(process.env.PUBLICATION_COOLDOWN_DAYS ?? 7),
@@ -24,5 +25,8 @@ export function assertRuntimeConfig(env = process.env) {
   }
   if (Boolean(env.SHOPEE_APP_ID) !== Boolean(env.SHOPEE_APP_SECRET)) {
     throw new Error('Defina SHOPEE_APP_ID e SHOPEE_APP_SECRET juntos');
+  }
+  if (Boolean(env.AWIN_API_TOKEN) !== Boolean(env.AWIN_PUBLISHER_ID)) {
+    throw new Error('Defina AWIN_API_TOKEN e AWIN_PUBLISHER_ID juntos');
   }
 }

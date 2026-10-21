@@ -8,3 +8,9 @@ test('mostra preços em reais, desconto e aviso de afiliado', () => {
   assert.match(text, /https:\/\/s\.shopee\.com\.br\/x/);
   assert.match(text, /Link de afiliado/);
 });
+
+test('encurta títulos longos para caber na legenda da foto', () => {
+  const text = formatOfferMessage({ title: 'a'.repeat(500), price: 10, referencePrice: 20, discountPercent: 50, url: 'https://s.shopee.com.br/x' });
+  assert.match(text, /^🔥 a{199}…\n/);
+  assert.ok(text.length <= 1024);
+});
