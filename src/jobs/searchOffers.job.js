@@ -2,11 +2,14 @@ import { Op, QueryTypes } from 'sequelize';
 import { rules } from '../config/rules.js';
 import { sequelize } from '../config/database.js';
 import { Product, PriceHistory, Publication } from '../models/index.js';
-import { enabledSources } from '../sources/index.js';
+import { enabledSources, enabledCouponSources } from '../sources/index.js';
+import { publishCoupons } from './publishCoupons.job.js';
 import { referencePrice, discountPercent, shouldRecordObservation } from '../domain/pricing.js';
-import { formatOfferMessage } from '../domain/message.js';
+import { buildOfferMessage, MessageError } from '../domain/messageTemplate.js';
+import { messageConfig } from '../config/message.js';
 import { sendTelegramMessage } from '../services/telegram.service.js';
 import { TIMEZONE } from '../lib/time.js';
+import { collectFromSources, runOutcome } from '../lib/collect.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const log = (message) => console.log(`[scanner] ${message}`);
@@ -17,19 +20,36 @@ const SCAN_LOCK_KEY = 7310452901;
 
 let currentScan = null;
 let stopRequested = false;
-const status = { lastSuccessAt: null, lastFailureAt: null };
+const status = { lastSuccessAt: null, lastFailureAt: null, failedSources: 0 };
 
-export function searchOffers({ sources = enabledSources(), now = new Date(), send = sendTelegramMessage } = {}) {
+export function searchOffers({ sources = enabledSources(), couponSources = enabledCouponSources(), now = new Date(), send = sendTelegramMessage } = {}) {
   if (stopRequested) return Promise.resolve([]);
   if (currentScan) { log('execução anterior ainda em andamento; pulando'); return Promise.resolve([]); }
-  currentScan = withScanLock(() => scan({ sources, now, send }))
-    .then((result) => { status.lastSuccessAt = new Date(); return result; })
+  currentScan = withScanLock(async () => {
+    if (sources.length === 0 && couponSources.length === 0) {
+      log('nenhuma fonte configurada (defina SHOPEE_APP_ID/SHOPEE_APP_SECRET ou AWIN_API_TOKEN/AWIN_PUBLISHER_ID)');
+      return { selected: [], responded: 0, failed: 0 };
+    }
+    const offers = await scan({ sources, now, send });
+    const coupons = await publishCoupons({ sources: couponSources, now, send, shouldStop: () => stopRequested });
+    return { selected: offers.selected, responded: offers.responded + coupons.responded, failed: offers.failed + coupons.failed };
+  })
+    .then((run) => { recordRun(run); return run?.selected ?? []; })
     .catch((err) => { status.lastFailureAt = new Date(); throw err; })
     .finally(() => { currentScan = null; });
   return currentScan;
 }
 
 export const getScanStatus = () => ({ ...status, running: currentScan !== null });
+
+// Varredura pulada por lock não altera o status; todas as fontes falhando conta como falha.
+function recordRun(run) {
+  const outcome = runOutcome(run);
+  if (outcome === 'skipped') return;
+  status.failedSources = run.failed;
+  if (outcome === 'success') status.lastSuccessAt = new Date();
+  if (outcome === 'failure') status.lastFailureAt = new Date();
+}
 
 // Encerramento: não inicia novas varreduras nem novas publicações e espera a atual terminar.
 export function stopScanning() {
@@ -43,16 +63,18 @@ function withScanLock(fn) {
   return sequelize.transaction(async (transaction) => {
     const [{ locked }] = await sequelize.query('SELECT pg_try_advisory_xact_lock(:key) AS locked',
       { replacements: { key: SCAN_LOCK_KEY }, type: QueryTypes.SELECT, transaction });
-    if (!locked) { log('outra instância já está varrendo; pulando'); return []; }
+    if (!locked) { log('outra instância já está varrendo; pulando'); return null; }
     return fn();
   });
 }
 
 async function scan({ sources, now, send }) {
-  if (sources.length === 0) { log('nenhuma fonte configurada (defina SHOPEE_APP_ID e SHOPEE_APP_SECRET)'); return []; }
-  const offers = dedupe((await Promise.all(sources.map(collect))).flat());
+  if (sources.length === 0) return { selected: [], responded: 0, failed: 0 };
+  const { items, responded, failed } = await collectFromSources(sources, (source) => source.fetchOffers(), log);
+  const result = (selected) => ({ selected, responded, failed });
+  const offers = dedupe(items);
   log(`${offers.length} ofertas coletadas`);
-  if (offers.length === 0) return [];
+  if (offers.length === 0) return result([]);
 
   const products = await upsertProducts(offers, now);
   const history = await loadHistory([...products.values()].map((p) => p.id), now);
@@ -73,14 +95,10 @@ async function scan({ sources, now, send }) {
   const selected = await selectForPublication(candidates, now);
   for (const candidate of selected) {
     if (stopRequested) { log('encerramento solicitado; publicações restantes ficam para a próxima varredura'); break; }
-    if (rules.publishEnabled) await publish(candidate, send);
+    if (rules.publishEnabled) await publish(candidate, send, now);
     else log(`[simulação] publicaria: ${candidate.offer.title} | -${candidate.discount}% | ${candidate.offer.price}`);
   }
-  return selected;
-}
-
-async function collect(source) {
-  try { return await source.fetchOffers(); } catch (err) { log(`fonte ${source.name} falhou: ${err.message}`); return []; }
+  return result(selected);
 }
 
 // O mesmo item pode aparecer em mais de uma palavra-chave; fica a última ocorrência.
@@ -139,11 +157,23 @@ async function selectForPublication(candidates, now) {
     .slice(0, remaining);
 }
 
-async function publish({ product, offer, reference, discount }, send) {
+// observedAt: quando o preço foi lido da loja (início da varredura).
+async function publish({ product, offer, reference, discount }, send, observedAt) {
+  let content;
+  try {
+    content = buildOfferMessage({
+      title: offer.title, price: offer.price, priceIsMinimum: offer.priceIsMinimum, referencePrice: reference,
+      affiliateUrl: offer.url, imageUrl: offer.imageUrl, store: offer.source, priceUpdatedAt: observedAt
+    }, { ...messageConfig, now: new Date() });
+  } catch (err) {
+    if (!(err instanceof MessageError)) throw err;
+    log(`mensagem não gerada (${err.code}): ${err.message}`);
+    return;
+  }
   const publication = await Publication.create({ productId: product.id, price: offer.price, discountPercent: discount });
   let message;
   try {
-    message = await send(formatOfferMessage({ title: offer.title, price: offer.price, referencePrice: reference, discountPercent: discount, url: offer.url }));
+    message = await send(content.caption, { photoUrl: content.imageUrl });
   } catch (err) {
     await publication.update({ status: 'failed' });
     log(`falha ao publicar ${offer.title}: ${err.message}`);

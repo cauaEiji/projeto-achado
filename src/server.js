@@ -12,12 +12,18 @@ const SHUTDOWN_TIMEOUT_MS = Number(process.env.SHUTDOWN_TIMEOUT_MS ?? 25000);
 assertRuntimeConfig();
 await sequelize.authenticate();
 
-const app = createApp({ checkDatabase: () => sequelize.query('SELECT 1'), getScanStatus });
+const schedulerEnabled = process.env.ENABLE_SCHEDULER === 'true';
+const app = createApp({
+  checkDatabase: () => sequelize.query('SELECT 1'),
+  getScanStatus,
+  // Sem o scheduler não há varreduras periódicas: o scanner não entra no health.
+  scanMaxAgeMs: schedulerEnabled ? rules.healthMaxScanAgeMinutes * 60 * 1000 : null
+});
 const port = Number(process.env.PORT ?? 3000);
 const server = app.listen(port, () => console.log(`API em http://localhost:${port}`));
 
 let task = null;
-if (process.env.ENABLE_SCHEDULER === 'true') {
+if (schedulerEnabled) {
   task = cron.schedule(`*/${rules.searchIntervalMinutes} * * * *`, () => {
     searchOffers().catch((err) => console.error('[scanner] falhou:', err.stack ?? err));
   }, { timezone: TIMEZONE });

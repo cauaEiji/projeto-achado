@@ -12,7 +12,7 @@ export function buildAuthorization({ appId, secret, payload, timestamp }) {
 
 export function buildOffersQuery({ keyword, page, limit }) {
   return `{ productOfferV2(keyword: ${JSON.stringify(keyword)}, sortType: ${SORT_BY_SALES}, page: ${page}, limit: ${limit}) {`
-    + ' nodes { itemId productName offerLink imageUrl priceMin } pageInfo { hasNextPage } } }';
+    + ' nodes { itemId productName offerLink imageUrl priceMin priceMax } pageInfo { hasNextPage } } }';
 }
 
 // Converte um item da API no formato comum das fontes; descarta itens incompletos.
@@ -25,7 +25,9 @@ export function normalizeNode(node) {
     title: node.productName.slice(0, 500),
     url: node.offerLink,
     imageUrl: node.imageUrl || null,
-    price
+    price,
+    // Variações com preços diferentes: o preço é o da mais barata ("a partir de").
+    priceIsMinimum: Number(node.priceMax) > price
   };
 }
 

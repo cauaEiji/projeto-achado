@@ -9,6 +9,7 @@
     "db:migrate": "sequelize-cli db:migrate",
     "telegram:test": "node scripts/testTelegram.js",
     "offers:scan": "node scripts/scanOffers.js",
+    "preview-message": "node scripts/previewMessage.js",
     "test": "node --test"
   },
   "dependencies": {
