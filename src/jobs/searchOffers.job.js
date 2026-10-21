@@ -8,6 +8,7 @@ import { referencePrice, discountPercent, shouldRecordObservation } from '../dom
 import { formatOfferMessage } from '../domain/message.js';
 import { sendTelegramMessage } from '../services/telegram.service.js';
 import { TIMEZONE } from '../lib/time.js';
+import { collectFromSources, runOutcome } from '../lib/collect.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const log = (message) => console.log(`[scanner] ${message}`);
@@ -18,7 +19,7 @@ const SCAN_LOCK_KEY = 7310452901;
 
 let currentScan = null;
 let stopRequested = false;
-const status = { lastSuccessAt: null, lastFailureAt: null };
+const status = { lastSuccessAt: null, lastFailureAt: null, failedSources: 0 };
 
 export function searchOffers({ sources = enabledSources(), couponSources = enabledCouponSources(), now = new Date(), send = sendTelegramMessage } = {}) {
   if (stopRequested) return Promise.resolve([]);
@@ -26,19 +27,28 @@ export function searchOffers({ sources = enabledSources(), couponSources = enabl
   currentScan = withScanLock(async () => {
     if (sources.length === 0 && couponSources.length === 0) {
       log('nenhuma fonte configurada (defina SHOPEE_APP_ID/SHOPEE_APP_SECRET ou AWIN_API_TOKEN/AWIN_PUBLISHER_ID)');
-      return [];
+      return { selected: [], responded: 0, failed: 0 };
     }
-    const selected = await scan({ sources, now, send });
-    await publishCoupons({ sources: couponSources, now, send, shouldStop: () => stopRequested });
-    return selected;
+    const offers = await scan({ sources, now, send });
+    const coupons = await publishCoupons({ sources: couponSources, now, send, shouldStop: () => stopRequested });
+    return { selected: offers.selected, responded: offers.responded + coupons.responded, failed: offers.failed + coupons.failed };
   })
-    .then((result) => { status.lastSuccessAt = new Date(); return result; })
+    .then((run) => { recordRun(run); return run?.selected ?? []; })
     .catch((err) => { status.lastFailureAt = new Date(); throw err; })
     .finally(() => { currentScan = null; });
   return currentScan;
 }
 
 export const getScanStatus = () => ({ ...status, running: currentScan !== null });
+
+// Varredura pulada por lock não altera o status; todas as fontes falhando conta como falha.
+function recordRun(run) {
+  const outcome = runOutcome(run);
+  if (outcome === 'skipped') return;
+  status.failedSources = run.failed;
+  if (outcome === 'success') status.lastSuccessAt = new Date();
+  if (outcome === 'failure') status.lastFailureAt = new Date();
+}
 
 // Encerramento: não inicia novas varreduras nem novas publicações e espera a atual terminar.
 export function stopScanning() {
@@ -52,16 +62,18 @@ function withScanLock(fn) {
   return sequelize.transaction(async (transaction) => {
     const [{ locked }] = await sequelize.query('SELECT pg_try_advisory_xact_lock(:key) AS locked',
       { replacements: { key: SCAN_LOCK_KEY }, type: QueryTypes.SELECT, transaction });
-    if (!locked) { log('outra instância já está varrendo; pulando'); return []; }
+    if (!locked) { log('outra instância já está varrendo; pulando'); return null; }
     return fn();
   });
 }
 
 async function scan({ sources, now, send }) {
-  if (sources.length === 0) return [];
-  const offers = dedupe((await Promise.all(sources.map(collect))).flat());
+  if (sources.length === 0) return { selected: [], responded: 0, failed: 0 };
+  const { items, responded, failed } = await collectFromSources(sources, (source) => source.fetchOffers(), log);
+  const result = (selected) => ({ selected, responded, failed });
+  const offers = dedupe(items);
   log(`${offers.length} ofertas coletadas`);
-  if (offers.length === 0) return [];
+  if (offers.length === 0) return result([]);
 
   const products = await upsertProducts(offers, now);
   const history = await loadHistory([...products.values()].map((p) => p.id), now);
@@ -85,11 +97,7 @@ async function scan({ sources, now, send }) {
     if (rules.publishEnabled) await publish(candidate, send);
     else log(`[simulação] publicaria: ${candidate.offer.title} | -${candidate.discount}% | ${candidate.offer.price}`);
   }
-  return selected;
-}
-
-async function collect(source) {
-  try { return await source.fetchOffers(); } catch (err) { log(`fonte ${source.name} falhou: ${err.message}`); return []; }
+  return result(selected);
 }
 
 // O mesmo item pode aparecer em mais de uma palavra-chave; fica a última ocorrência.

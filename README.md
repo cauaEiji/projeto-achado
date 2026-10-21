@@ -34,7 +34,7 @@ O serviço `migrate` aplica as migrations e termina; o `app` só inicia depois d
 - Cadastre as variáveis do `.env.example` no painel da hospedagem, com `NODE_ENV=production` e a `DATABASE_URL` do banco gerenciado.
 - Use `DATABASE_SSL=true`. Só use `DATABASE_SSL_REJECT_UNAUTHORIZED=false` se o provedor usar certificado autoassinado.
 - Configure `node node_modules/sequelize-cli/lib/sequelize db:migrate` como comando de pré-deploy. Esquema e índices vivem só nas migrations; não use `sequelize.sync()`.
-- Aponte o health check da plataforma para `GET /health`: responde 503 quando o banco não responde em 2s. O corpo também mostra `scanner.lastSuccessAt`, útil para monitorar.
+- Aponte o health check da plataforma para `GET /health`: responde 503 quando o banco não responde em 2s ou, com `ENABLE_SCHEDULER=true`, quando não há varredura com sucesso há mais de `HEALTH_MAX_SCAN_AGE_MINUTES` (padrão 60). Uma varredura só conta como sucesso se ao menos uma fonte (Shopee ou Awin) respondeu; pulada pelo lock de outra instância não conta. O corpo mostra `scanner.lastSuccessAt`, `scanner.lastFailureAt` e `scanner.failedSources` (fontes que falharam na última varredura).
 - Dê ao processo pelo menos 30s entre o SIGTERM e o SIGKILL. O bot para de agendar, termina a publicação em andamento e fecha o banco (limite em `SHUTDOWN_TIMEOUT_MS`, padrão 25s).
 - Várias instâncias são seguras: um advisory lock do Postgres garante uma única varredura por vez.
 - A inicialização falha se uma regra for inválida, se `PUBLISH_ENABLED=true` não tiver as variáveis do Telegram ou se só uma das chaves da Shopee estiver definida.

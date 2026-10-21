@@ -7,6 +7,7 @@ export const rules = Object.freeze({
   minPriceHistorySamples: Number(process.env.MIN_PRICE_HISTORY_SAMPLES ?? 3),
   priceHistoryLookbackDays: Number(process.env.PRICE_HISTORY_LOOKBACK_DAYS ?? 30),
   publicationCooldownDays: Number(process.env.PUBLICATION_COOLDOWN_DAYS ?? 7),
+  healthMaxScanAgeMinutes: Number(process.env.HEALTH_MAX_SCAN_AGE_MINUTES ?? 60),
   // Desligado por padrão: o scanner só coleta e mostra no log o que publicaria.
   publishEnabled: process.env.PUBLISH_ENABLED === 'true'
 });
@@ -17,6 +18,8 @@ for (const [name, value] of Object.entries(rules)) {
 }
 if (rules.minDiscountPercent >= 100) throw new Error('MIN_DISCOUNT_PERCENT deve ser menor que 100');
 if (rules.searchIntervalMinutes !== 15) throw new Error('Este MVP suporta agendamento de 15 minutos');
+// Menor ou igual ao intervalo, o health ficaria em 503 entre uma varredura e outra.
+if (rules.healthMaxScanAgeMinutes <= rules.searchIntervalMinutes) throw new Error('HEALTH_MAX_SCAN_AGE_MINUTES deve ser maior que SEARCH_INTERVAL_MINUTES');
 
 // Combinações de variáveis que só fazem sentido juntas; chamada pelo servidor na inicialização.
 export function assertRuntimeConfig(env = process.env) {
