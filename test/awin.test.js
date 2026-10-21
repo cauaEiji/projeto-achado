@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAwinSource, extractOgImage, normalizePromotion } from '../src/sources/awin.source.js';
+import { createAwinSource, extractOgImage, normalizePromotion, withClickRef } from '../src/sources/awin.source.js';
 
 const promotion = (id, extra = {}) => ({
   promotionId: id,
@@ -20,13 +20,24 @@ test('normaliza promoção com link de afiliado e descarta incompletas', () => {
     externalId: '42',
     title: 'R$ 200 OFF no Switch 2',
     code: 'NINTENDAO',
-    url: 'https://www.awin1.com/cread.php?awinmid=17729&awinaffid=1&ued=x',
+    url: 'https://www.awin1.com/cread.php?awinmid=17729&awinaffid=1&clickref=telegram&ued=x',
     landingUrl: 'https://www.kabum.com.br/produto/777177/switch-2',
     startsAt: new Date('2026-10-21T03:00:00Z'),
     endsAt: new Date('2026-10-22T13:00:00Z')
   });
   assert.equal(normalizePromotion(promotion(1, { voucher: null })).code, null);
   assert.equal(normalizePromotion(promotion(1, { urlTracking: '' })), null);
+});
+
+test('clickref entra antes do destino sem recodificá-lo e substitui um já existente', () => {
+  const ued = 'https%3A%2F%2Fwww.kabum.com.br%2Fproduto%2F1%3Fa%3D1%26b%3D2';
+  assert.equal(withClickRef(`https://www.awin1.com/cread.php?awinmid=17729&awinaffid=1&ued=${ued}`, 'telegram'),
+    `https://www.awin1.com/cread.php?awinmid=17729&awinaffid=1&clickref=telegram&ued=${ued}`);
+  assert.equal(withClickRef('https://www.awin1.com/cread.php?awinmid=1&awinaffid=2&p=https%3A%2F%2Floja.com', 'telegram'),
+    'https://www.awin1.com/cread.php?awinmid=1&awinaffid=2&clickref=telegram&p=https%3A%2F%2Floja.com');
+  assert.equal(withClickRef('https://www.awin1.com/cread.php?awinmid=1&clickref=&awinaffid=2', 'telegram'),
+    'https://www.awin1.com/cread.php?awinmid=1&awinaffid=2&clickref=telegram');
+  assert.equal(withClickRef('https://www.awin1.com/awclick.php', 'telegram'), 'https://www.awin1.com/awclick.php?clickref=telegram');
 });
 
 test('lê og:image em qualquer ordem de atributos e usa a foto grande da KaBuM', () => {

@@ -60,7 +60,7 @@ Com os valores padrão, o bot precisa de **pelo menos 3 dias de coleta** antes d
 2. Preencha `AWIN_PUBLISHER_ID` (seu ID de afiliado) e `AWIN_ADVERTISER_IDS` (KaBuM = `17729`).
 3. Rode `npm run db:migrate` e `npm run offers:scan`: a mesma varredura coleta os cupons.
 
-A cada varredura o bot busca as promoções ativas dos programas aprovados e publica as novas, uma única vez cada. Ignora as que vencem em menos de 1h e publica primeiro as que vencem antes, até `MAX_DAILY_COUPON_PUBLICATIONS` por dia. Esse limite é separado do limite das ofertas. Quando a promoção aponta para a página de um produto, a foto vem da imagem de compartilhamento (`og:image`) dessa página. Cupons de campanha saem só com texto.
+A cada varredura o bot busca as promoções ativas dos programas aprovados e publica as novas, uma única vez cada. Ignora as que vencem em menos de 1h e publica primeiro as que vencem antes, até `MAX_DAILY_COUPON_PUBLICATIONS` por dia. Esse limite é separado do limite das ofertas. Os links recebem `clickref=telegram`, visível no relatório Click References da Awin. Quando a promoção aponta para a página de um produto, a foto vem da imagem de compartilhamento (`og:image`) dessa página. Cupons de campanha saem só com texto.
 
 O catálogo de produtos da KaBuM (Enhanced Feed) não está disponível pela API, então a KaBuM entra só com cupons, sem histórico de preços.
 

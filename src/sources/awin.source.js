@@ -3,6 +3,19 @@ import axios from 'axios';
 export const AWIN_API = 'https://api.awin.com';
 const PAGE_SIZE = 200;
 const MAX_PAGES = 10;
+// Identifica o canal no relatório Click References da Awin.
+export const CLICKREF = 'telegram';
+
+// A Awin orienta colocar o clickref antes da URL de destino (ued, ou p nos links antigos).
+// Trabalha no texto da query para não recodificar o destino; um clickref já existente é substituído.
+export function withClickRef(trackingUrl, clickref) {
+  const start = trackingUrl.indexOf('?');
+  if (start === -1) return `${trackingUrl}?clickref=${clickref}`;
+  const params = trackingUrl.slice(start + 1).split('&').filter((param) => param && !param.startsWith('clickref='));
+  const destination = params.findIndex((param) => param.startsWith('ued=') || param.startsWith('p='));
+  params.splice(destination === -1 ? params.length : destination, 0, `clickref=${clickref}`);
+  return `${trackingUrl.slice(0, start)}?${params.join('&')}`;
+}
 
 // Converte uma promoção da Offers API no formato comum de cupons; descarta itens incompletos.
 export function normalizePromotion(promotion) {
@@ -12,7 +25,7 @@ export function normalizePromotion(promotion) {
     externalId: String(promotion.promotionId),
     title: promotion.title.slice(0, 500),
     code: promotion.voucher?.code || null,
-    url: promotion.urlTracking,
+    url: withClickRef(promotion.urlTracking, CLICKREF),
     landingUrl: promotion.url || null,
     startsAt: promotion.startDate ? new Date(promotion.startDate) : null,
     endsAt: promotion.endDate ? new Date(promotion.endDate) : null
